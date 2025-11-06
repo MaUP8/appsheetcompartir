@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Compartir imagen</title>
+<style>
+  body {
+    font-family: system-ui, sans-serif;
+    margin: 0;
+    padding: 2rem;
+    background: #f9f9f9;
+    color: #333;
+  }
+  h1 { font-size: 1.5rem; margin-bottom: 1rem; }
+  #status { margin-top: 1rem; color: #666; }
+  #shareButton {
+    padding: 0.75rem 1.5rem;
+    font-size: 1rem;
+    background-color: #007bff;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  #shareButton:hover { background-color: #0056b3; }
+</style>
+</head>
+<body>
+<h1>Compartir imagen</h1>
+<p id="status"></p>
+<button id="shareButton">Compartir</button>
+<script>
+(function() {
+  // Parse query parameters
+  const params = new URLSearchParams(window.location.search);
+  const folder = params.get('folder') || '';
+  const file   = params.get('file')   || '';
+  const caption= params.get('caption')|| '';
+  // Apps Script endpoint (replace with your deployment URL)
+  const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzYHm11qQhxe7uML6jlIs0kvsbPPo-epVM0-PoafsPkbxrKpBqwOBAYTG6FXymchkHP0g/exec';
+
+  const statusElem = document.getElementById('status');
+  async function getDownloadUrl() {
+    return new Promise((resolve, reject) => {
+      const cbName = 'jsonp_cb_' + Math.random().toString(36).substring(2);
+      window[cbName] = function(data) {
+        delete window[cbName];
+        script.remove();
+        if (data && data.url) resolve(data.url);
+        else reject(new Error(data && data.error || 'No se encontró el enlace de descarga'));
+      };
+      const script = document.createElement('script');
+      script.src = `${APPS_SCRIPT_URL}?mode=jsonp&cb=${cbName}&folder=${encodeURIComponent(folder)}&file=${encodeURIComponent(file)}`;
+      script.onerror = function() {
+        delete window[cbName];
+        script.remove();
+        reject(new Error('Error al solicitar la URL de descarga'));
+      };
+      document.body.appendChild(script);
+    });
+  }
+
+  async function compartir() {
+    if (!folder || !file) {
+      statusElem.textContent = 'Faltan parámetros de carpeta o archivo.';
+      return;
+    }
+    try {
+      statusElem.textContent = 'Preparando…';
+      const url = await getDownloadUrl();
+      // Intento: compartir como archivo
+      if (navigator.share) {
+        try {
+          const response = await fetch(url);
+          const blob = await response.blob();
+          const filename = file.split('/').pop();
+          const fileObj = new File([blob], filename, { type: blob.type || 'image/jpeg' });
+          const payload = { files: [fileObj] };
+          if (caption) payload.text = decodeURIComponent(caption);
+          if (!navigator.canShare || navigator.canShare(payload)) {
+            await navigator.share(payload);
+            statusElem.textContent = 'Imagen compartida correctamente.';
+            return;
+          }
+        } catch (e) {
+          // Caer al siguiente método si algo falla
+        }
+        // Intento: compartir solo la URL y el texto
+        try {
+          await navigator.share({ url: url, text: decodeURIComponent(caption) });
+          statusElem.textContent = 'Enlace compartido.';
+          return;
+        } catch (e) {
+          // Caer al siguiente método
+        }
+      }
+      // Último recurso: redirigir a la imagen para que el usuario use el menú nativo
+      statusElem.textContent = 'Abriendo imagen…';
+      window.location.href = url;
+    } catch (err) {
+      statusElem.textContent = 'Error: ' + err.message;
+    }
+  }
+
+  document.getElementById('shareButton').addEventListener('click', compartir);
+  // Intenta compartir automáticamente al cargar la página
+  setTimeout(compartir, 300);
+})();
+</script>
+</body>
+</html>
